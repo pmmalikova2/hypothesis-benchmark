@@ -1,2 +1,2 @@
-kaggle
-langdetect
+kaggle==2.2.5
+langdetect==1.0.9

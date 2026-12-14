@@ -75,8 +75,13 @@ def review_notebook(notebook, votes=None, check_outputs=True, min_votes=None, mi
 
     для каждой найденной гипотезы или вывода сохранить фрагмент текста и номер ячейки.
     """
-    counts = defaultdict(int)
-    fragments = defaultdict(list)
+    count_keys = (
+        "code_cells", "explanation_cells", "analysis_cells", "data_analysis_cells",
+        "conclusion_cells", "output_cells", "result_paragraphs", "error_cells"
+    )
+    fragment_keys = ("hypothesis_fragments", "result_fragments", "unfinished_conclusions")
+    counts = defaultdict(int, dict.fromkeys(count_keys, 0))
+    fragments = defaultdict(list, {key: [] for key in fragment_keys})
     text = []
     conclusion_level = 0
 
@@ -149,23 +154,13 @@ def review_notebook(notebook, votes=None, check_outputs=True, min_votes=None, mi
     if min_votes is not None and (votes is None or votes < min_votes):
         candidate = False
 
-    return {
+    common = {
         "text_language": language,
-        "code_cells": counts["code_cells"],
         "text_cells": len(text),
-        "explanation_cells": counts["explanation_cells"],
-        "analysis_cells": counts["analysis_cells"],
-        "data_analysis_cells": counts["data_analysis_cells"],
-        "conclusion_cells": counts["conclusion_cells"],
-        "output_cells": counts["output_cells"],
-        "result_paragraphs": counts["result_paragraphs"],
-        "error_cells": counts["error_cells"],
-        "hypothesis_fragments": fragments["hypothesis_fragments"],
-        "result_fragments": fragments["result_fragments"],
-        "unfinished_conclusions": fragments["unfinished_conclusions"],
         "votes": votes,
         "candidate": candidate
     }
+    return dict(counts | fragments | common)
 
 
 def download_csv(name, download_file, files, folder):
@@ -218,18 +213,20 @@ def download_notebook(client, notebook, version):
     return content, downloaded
 
 
+def get_metadata(obj, fields):
+    data = obj.to_dict()
+    return {key: data[key] if key in data else getattr(obj, key) for key in fields}
+
+
 def save_notebook(api, client, args, notebook, info, content):
     owner, name = notebook.split("/")
     folder = Path("data/notebooks") / args.competition / owner / name
     folder.mkdir(parents=True, exist_ok=True)
     (folder / (name + ".ipynb")).write_bytes(content)
 
-    save_json(folder / "metadata.json", {
-        "id": info.id,
-        "title": info.title,
-        "author": info.author,
+    metadata = get_metadata(info, ("id", "title", "author", "language"))
+    save_json(folder / "metadata.json", metadata | {
         "url": "https://www.kaggle.com/code/" + notebook,
-        "language": info.language,
         "type": info.kernel_type,
         "version": info.current_version_number,
         "votes": info.total_votes,
@@ -249,11 +246,9 @@ def save_notebook(api, client, args, notebook, info, content):
         data = client.datasets.dataset_api_client.get_dataset(request)
         files = get_files(dataset, api.dataset_list_files)
 
-        save_json(dataset_folder / "metadata.json", {
-            "id": data.id,
-            "title": data.title,
+        metadata = get_metadata(data, ("id", "title", "description"))
+        save_json(dataset_folder / "metadata.json", metadata | {
             "url": "https://www.kaggle.com/datasets/" + dataset,
-            "description": data.description,
             "size": data.total_bytes,
             "license": data.license_name,
             "files": files
@@ -272,13 +267,8 @@ def save_competition(api, client, args):
     folder = Path("data/competitions") / args.competition
     files = get_files(args.competition, api.competition_list_files)
 
-    save_json(folder / "metadata.json", {
-        "id": competition.id,
-        "title": competition.title,
-        "url": competition.url,
-        "description": competition.description,
-        "files": files
-    })
+    metadata = get_metadata(competition, ("id", "title", "url", "description"))
+    save_json(folder / "metadata.json", metadata | {"files": files})
 
     if args.download_csv:
         download_csv(args.competition, api.competition_download_file, files, folder)
@@ -367,7 +357,14 @@ def run_review(args):
 
 def main():
     parser = argparse.ArgumentParser(description="Сбор и проверка ноутбуков Kaggle")
-    parser.add_argument("--mode", choices=("auto", "manual", "review"), default="auto")
+    parser.add_argument(
+        "--mode",
+        choices=("auto", "manual", "review"),
+        default="auto",
+        help="auto - найти и скачать подходящие ноутбуки, "
+             "manual - скачать указанный ноутбук, "
+             "review - сформировать отчет по скачанным ноутбукам"
+    )
     parser.add_argument("--competition", default="bike-sharing-demand")
     parser.add_argument("--notebook", metavar="AUTHOR/SLUG")
     parser.add_argument("--limit", type=int, default=50)
