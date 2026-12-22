@@ -2,7 +2,7 @@ import argparse
 import json
 import re
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 from requests.exceptions import HTTPError
@@ -34,6 +34,8 @@ def save_json(path, data):
 
 
 def get_files(name, list_page):
+    """получить список файлов датасета или соревнования
+    со всех страниц Kaggle API."""
     files = []
     token = None
     seen_tokens = set()
@@ -75,13 +77,8 @@ def review_notebook(notebook, votes=None, check_outputs=True, min_votes=None, mi
 
     для каждой найденной гипотезы или вывода сохранить фрагмент текста и номер ячейки.
     """
-    count_keys = (
-        "code_cells", "explanation_cells", "analysis_cells", "data_analysis_cells",
-        "conclusion_cells", "output_cells", "result_paragraphs", "error_cells"
-    )
-    fragment_keys = ("hypothesis_fragments", "result_fragments", "unfinished_conclusions")
-    counts = defaultdict(int, dict.fromkeys(count_keys, 0))
-    fragments = defaultdict(list, {key: [] for key in fragment_keys})
+    counts = Counter()
+    fragments = defaultdict(list)
     text = []
     conclusion_level = 0
 
@@ -154,13 +151,20 @@ def review_notebook(notebook, votes=None, check_outputs=True, min_votes=None, mi
     if min_votes is not None and (votes is None or votes < min_votes):
         candidate = False
 
+    count_keys = (
+        "code_cells", "explanation_cells", "analysis_cells", "data_analysis_cells",
+        "conclusion_cells", "output_cells", "result_paragraphs", "error_cells"
+    )
+    fragment_keys = ("hypothesis_fragments", "result_fragments", "unfinished_conclusions")
+    report_counts = {key: counts[key] for key in count_keys}
+    report_fragments = {key: fragments[key] for key in fragment_keys}
     common = {
         "text_language": language,
         "text_cells": len(text),
         "votes": votes,
         "candidate": candidate
     }
-    return dict(counts | fragments | common)
+    return report_counts | report_fragments | common
 
 
 def download_csv(name, download_file, files, folder):
