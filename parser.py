@@ -33,9 +33,14 @@ def save_json(path, data):
         json.dump(data, file, indent=2, ensure_ascii=False)
 
 
-def get_files(name, list_page):
-    """получить список файлов датасета или соревнования
-    со всех страниц Kaggle API."""
+def get_dataset_files_from_competition(name, list_page):
+    """получить через Kaggle API список файлов, предоставленных
+    организаторами соревнования (обучающая и тестовая выборки,
+    пример решения и др.) или подключенных к ноутбуку
+    в составе дополнительного датасета.
+
+    Для каждого файла вернуть название, расширение и размер в байтах.
+    """
     files = []
     token = None
     seen_tokens = set()
@@ -55,11 +60,11 @@ def get_files(name, list_page):
     raise ValueError(f"Kaggle повторил токен страницы для {name}")
 
 
-def get_language(cells):
+def get_language(cells, min_text_len=100):
     texts = ["".join(cell["source"]) for cell in cells]
     text = " ".join(texts)
 
-    if len(text.strip()) < 100:
+    if len(text.strip()) < min_text_len:
         return "unknown"
 
     try:
@@ -151,20 +156,13 @@ def review_notebook(notebook, votes=None, check_outputs=True, min_votes=None, mi
     if min_votes is not None and (votes is None or votes < min_votes):
         candidate = False
 
-    count_keys = (
-        "code_cells", "explanation_cells", "analysis_cells", "data_analysis_cells",
-        "conclusion_cells", "output_cells", "result_paragraphs", "error_cells"
-    )
-    fragment_keys = ("hypothesis_fragments", "result_fragments", "unfinished_conclusions")
-    report_counts = {key: counts[key] for key in count_keys}
-    report_fragments = {key: fragments[key] for key in fragment_keys}
     common = {
         "text_language": language,
         "text_cells": len(text),
         "votes": votes,
         "candidate": candidate
     }
-    return report_counts | report_fragments | common
+    return dict(counts | fragments | common)
 
 
 def download_csv(name, download_file, files, folder):
@@ -248,7 +246,7 @@ def save_notebook(api, client, args, notebook, info, content):
 
         time.sleep(0.1)
         data = client.datasets.dataset_api_client.get_dataset(request)
-        files = get_files(dataset, api.dataset_list_files)
+        files = get_dataset_files_from_competition(dataset, api.dataset_list_files)
 
         metadata = get_metadata(data, ("id", "title", "description"))
         save_json(dataset_folder / "metadata.json", metadata | {
@@ -269,7 +267,7 @@ def save_competition(api, client, args):
     competition = client.competitions.competition_api_client.get_competition(request)
 
     folder = Path("data/competitions") / args.competition
-    files = get_files(args.competition, api.competition_list_files)
+    files = get_dataset_files_from_competition(args.competition, api.competition_list_files)
 
     metadata = get_metadata(competition, ("id", "title", "url", "description"))
     save_json(folder / "metadata.json", metadata | {"files": files})
